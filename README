@@ -1,0 +1,172 @@
+# 🔬 Skin Lesion Segmentation — Edge-Optimized DeepLabV3+
+
+Binary skin lesion segmentation trained on **ISIC 2018**, exported as a
+TorchScript Lite (`.ptl`) model for on-device inference.
+
+---
+
+## Overview
+
+| Property | Detail |
+|---|---|
+| **Task** | Binary semantic segmentation (lesion / background) |
+| **Architecture** | DeepLabV3+ with MobileNetV3-Large backbone |
+| **Dataset** | [ISIC 2018 Task 1](https://challenge.isic-archive.com/landing/2018/) |
+| **Input resolution** | 512 × 512 |
+| **Loss** | Dice Loss |
+| **Training framework** | PyTorch Lightning |
+| **Export target** | TorchScript Lite (`.ptl`) — Android / iOS ready |
+
+---
+
+## Project Structure
+
+```
+.
+├── data.py          # Dataset class + Lightning DataModule
+├── transforms.py    # Train / validation augmentation pipelines
+├── model.py         # LightningModule wrapping DeepLabV3-MobileNetV3
+├── loss.py          # Dice loss
+├── main.py               # Training entry point
+├── tomobile.py           # Export trained checkpoint → .ptl
+├── best_checkpoint.ckpt  # Best model checkpoint (by val_loss)
+└── requirements.txt
+```
+
+---
+
+## Setup
+
+```bash
+pip install -r requirements.txt
+```
+
+**requirements.txt**
+```
+numpy
+pillow
+torch
+torchvision
+lightning
+```
+
+---
+
+## Data Preparation
+
+Download the ISIC 2018 Task 1 training data and arrange it as follows:
+
+```
+project/
+├── images/          # ISIC_0024306.jpg, ...
+└── labels/          # ISIC_0024306_segmentation.png, ...
+```
+
+The `SkinDataModule` auto-splits the dataset into train / validation sets
+(default 90 / 10) using a fixed random seed for reproducibility.
+
+---
+
+## Training
+
+Edit the constants at the top of `main.py` if needed:
+
+```python
+IMAGES_DIR  = "images"
+MASKS_DIR   = "labels"
+NUM_CLASSES = 2
+BATCH_SIZE  = 4
+EPOCHS      = 40
+LR          = 2e-4
+VAL_SPLIT   = 0.1
+SWA_LR      = 1e-4        # Stochastic Weight Averaging LR
+SWA_START   = 15 / 40     # Fraction of training before SWA kicks in
+```
+
+Then run:
+
+```bash
+python main.py
+```
+
+Training produces:
+- **`lightning_logs/`** — TensorBoard logs (loss curves)
+- **`best-XX-X.XXXX.ckpt`** — best checkpoint by `val_loss`
+- **`swa_model.pth`** — SWA-averaged weights at the end of training
+
+### Augmentation Pipeline
+
+Training uses an aggressive augmentation strategy to improve
+generalization to unseen lesion types and imaging conditions:
+
+| Transform | Parameters |
+|---|---|
+| RandomResizedCrop | 512×512, scale 0.5–1.0, ratio 9:16–16:9 |
+| RandomHorizontalFlip | — |
+| RandomPerspective | distortion 0.3, p=0.4 |
+| RandomAffine | ±15°, translate 5%, shear 5° |
+| ColorJitter | brightness/contrast ±0.4, saturation ±0.3, hue ±0.1 |
+| RandomGrayscale | p=0.1 |
+| RandomAdjustSharpness | factor 2.0, p=0.3 |
+| RandomErasing | p=0.3, scale 2–10% |
+
+Validation uses resize-only (no augmentation) with the same ImageNet
+normalization as training.
+
+---
+
+## Mobile Export
+
+Once training is complete, export the best checkpoint to a TorchScript
+Lite interpreter model:
+
+```bash
+# Update the checkpoint path in tomobile.py if needed
+python tomobile.py
+```
+
+This produces **`model.ptl`**, optimized for mobile inference via
+`optimize_for_mobile`. The file can be bundled directly into an Android
+or iOS app using the PyTorch Mobile runtime.
+
+### Running Inference on Device
+
+The model expects a single pre-processed tensor:
+
+- **Shape:** `[1, 3, 512, 512]`
+- **Dtype:** `float32`
+- **Normalization:** ImageNet mean `[0.485, 0.456, 0.406]`, std `[0.229, 0.224, 0.225]`
+
+The output is a logit tensor of shape `[1, 2, 512, 512]`. Apply
+`argmax(dim=1)` to obtain the binary segmentation mask (1 = lesion,
+0 = background).
+
+---
+
+## Architecture Notes
+
+**Why MobileNetV3-Large as backbone?**  
+MobileNetV3-Large offers a strong accuracy / latency trade-off on mobile
+hardware and is directly supported by `torchvision`'s DeepLabV3
+implementation, making it straightforward to script and optimize for
+on-device deployment.
+
+**Why Dice Loss?**  
+Skin lesion masks are spatially small relative to the full image, making
+pixel-wise cross-entropy prone to class imbalance. Dice Loss optimizes
+the overlap directly, making it a natural fit for this task.
+
+**Why SWA?**  
+Stochastic Weight Averaging broadens the loss basin, typically yielding
+better generalization and smoother decision boundaries — particularly
+valuable when the training set is limited in size.
+
+---
+
+## License
+
+**Code and model weights:** [MIT License](LICENSE) — do whatever you want, just keep the attribution.
+
+**Training data:** ISIC 2018 images are released under [CC0 1.0 (Public Domain)](https://creativecommons.org/publicdomain/zero/1.0/), placing no restrictions on downstream use.
+
+**Dependencies:** `torchvision` is BSD-3-Clause licensed; `lightning` is Apache 2.0. Neither imposes copyleft obligations.
