@@ -27,9 +27,8 @@ TorchScript Lite (`.ptl`) model for on-device inference.
 ├── transforms.py    # Train / validation augmentation pipelines
 ├── model.py         # LightningModule wrapping DeepLabV3-MobileNetV3
 ├── loss.py          # Dice loss
-├── main.py               # Training entry point
-├── tomobile.py           # Export trained checkpoint → .ptl
-├── best_checkpoint.ckpt  # Best model checkpoint (by val_loss)
+├── main.py          # Training entry point
+├── tomobile.py      # Export trained checkpoint → .ptl
 └── requirements.txt
 ```
 
@@ -117,13 +116,19 @@ normalization as training.
 
 ## Mobile Export
 
-Once training is complete, export the best checkpoint to a TorchScript
-Lite interpreter model:
+Once training is complete, place `best_checkpoint.ckpt` (the best
+checkpoint saved by `ModelCheckpoint` during training) in the project
+root, then run:
 
 ```bash
-# Update the checkpoint path in tomobile.py if needed
 python tomobile.py
 ```
+
+`tomobile.py` loads the checkpoint via `SegmentationModel.load_from_checkpoint`,
+strips the Lightning wrapper, scripts the bare `DeepLabV3` model with
+`torch.jit.script`, and passes it through `optimize_for_mobile`. If your
+checkpoint has a different filename, update the path at the top of
+`tomobile.py`.
 
 This produces **`model.ptl`**, optimized for mobile inference via
 `optimize_for_mobile`. The file can be bundled directly into an Android
@@ -165,7 +170,7 @@ valuable when the training set is limited in size.
 
 ## License
 
-**Code and model weights:** [MIT License](LICENSE) — do whatever you want, just keep the attribution.
+**Code and model weights:** [Apache License 2.0](LICENSE) — free to use, modify, and distribute, including commercially, with attribution. Includes an explicit patent grant.
 
 **Training data:** ISIC 2018 images are released under [CC0 1.0 (Public Domain)](https://creativecommons.org/publicdomain/zero/1.0/), placing no restrictions on downstream use.
 
