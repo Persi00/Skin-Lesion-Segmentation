@@ -22,11 +22,13 @@ class SkinDataset(Dataset):
         pil_img  = PILImage.open(os.path.join(self.images_dir, name + ".jpg")).convert("RGB")
         pil_mask = PILImage.open(os.path.join(self.masks_dir,  name + "_segmentation.png")).convert("L")
 
-        image = tv_tensors.Image(torch.from_numpy(np.array(pil_img)).permute(2, 0, 1))
-        mask  = tv_tensors.Mask(torch.from_numpy(np.array(pil_mask)).unsqueeze(0))
+        image = torch.from_numpy(np.array(pil_img).astype(np.uint8))
+        mask  = torch.from_numpy(np.array(pil_mask).astype(np.uint8))
 
         if self.transform:
-            image, mask = self.transform((image, mask))
+            transformed = self.transform(image=image.numpy(), mask=mask.numpy())
+            image = transformed["image"]
+            mask = transformed["mask"]
 
         mask = (mask > 0).long().squeeze(0)
         return image, mask
@@ -52,7 +54,7 @@ class SkinDataModule(L.LightningDataModule):
         self.val_ds   = SkinDataset(val_ids,   self.images_dir, self.masks_dir, transform=val_tf)
 
     def train_dataloader(self):
-        return DataLoader(self.train_ds, batch_size=self.batch_size, num_workers=4, pin_memory=True, persistent_workers=True, shuffle=True, drop_last=True, prefetch_factor=16)
+        return DataLoader(self.train_ds, batch_size=4, shuffle=True, num_workers=2, drop_last=True)
 
     def val_dataloader(self):
-        return DataLoader(self.val_ds, batch_size=self.batch_size, num_workers=3, persistent_workers=True, shuffle=False, prefetch_factor=16)
+        return DataLoader(self.val_ds, batch_size=1, shuffle=False, num_workers=2)
