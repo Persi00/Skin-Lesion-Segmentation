@@ -29,6 +29,7 @@ TorchScript Lite (`.ptl`) model for on-device inference.
 ├── loss.py          # Dice loss
 ├── main.py          # Training entry point
 ├── tomobile.py      # Export trained checkpoint → .ptl
+├── model.ptl        # TorchScript Lite model (ready for on-device inference)
 └── requirements.txt
 ```
 
@@ -47,6 +48,7 @@ pillow
 torch
 torchvision
 lightning
+albumentations
 ```
 
 ---
@@ -95,19 +97,26 @@ Training produces:
 
 ### Augmentation Pipeline
 
-Training uses an aggressive augmentation strategy to improve
-generalization to unseen lesion types and imaging conditions:
+Training uses an aggressive augmentation strategy built with
+**Albumentations** to improve generalization to unseen lesion types and
+imaging conditions:
 
-| Transform | Parameters |
-|---|---|
-| RandomResizedCrop | 512×512, scale 0.5–1.0, ratio 9:16–16:9 |
-| RandomHorizontalFlip | — |
-| RandomPerspective | distortion 0.3, p=0.4 |
-| RandomAffine | ±15°, translate 5%, shear 5° |
-| ColorJitter | brightness/contrast ±0.4, saturation ±0.3, hue ±0.1 |
-| RandomGrayscale | p=0.1 |
-| RandomAdjustSharpness | factor 2.0, p=0.3 |
-| RandomErasing | p=0.3, scale 2–10% |
+| Transform | Parameters | p |
+|---|---|---|
+| RandomResizedCrop | 512×512, scale 0.5–1.0, ratio 9:16–16:9 | 1.0 |
+| HorizontalFlip | — | 0.5 |
+| Rotate | ±15°, border fill 0 | 0.4 |
+| Perspective | scale 0.02–0.08 | 0.4 |
+| OneOf: blur (MotionBlur / GaussianBlur / MedianBlur / Defocus) | various kernel sizes | 0.6 |
+| OneOf: noise (GaussNoise / ISONoise) | std 0.01–0.08 / color shift 0.01–0.05 | 0.5 |
+| ImageCompression | quality 30–90 | 0.5 |
+| RandomBrightnessContrast | brightness −0.4–+0.2, contrast ±0.3 | 0.6 |
+| RandomGamma | gamma 60–140 | 0.4 |
+| RandomShadow | 1–2 shadows, 4 vertices | 0.3 |
+| HueSaturationValue | hue ±15, sat ±25, val ±15 | 0.5 |
+| ChannelShuffle | — | 0.1 |
+| Downscale | scale 0.4–0.9 (nearest down, bilinear up) | 0.3 |
+| CoarseDropout | 1–6 holes, 2–10% of image each | 0.3 |
 
 Validation uses resize-only (no augmentation) with the same ImageNet
 normalization as training.
@@ -116,9 +125,12 @@ normalization as training.
 
 ## Mobile Export
 
-Once training is complete, place `best_checkpoint.ckpt` (the best
-checkpoint saved by `ModelCheckpoint` during training) in the project
-root, then run:
+A pre-exported **`model.ptl`** is included in the repository and can be
+bundled directly into an Android or iOS app using the PyTorch Mobile
+runtime — no re-export needed unless you retrain.
+
+To re-export from a new checkpoint, place `best_checkpoint.ckpt` in the
+project root and run:
 
 ```bash
 python tomobile.py
@@ -126,13 +138,9 @@ python tomobile.py
 
 `tomobile.py` loads the checkpoint via `SegmentationModel.load_from_checkpoint`,
 strips the Lightning wrapper, scripts the bare `DeepLabV3` model with
-`torch.jit.script`, and passes it through `optimize_for_mobile`. If your
-checkpoint has a different filename, update the path at the top of
-`tomobile.py`.
-
-This produces **`model.ptl`**, optimized for mobile inference via
-`optimize_for_mobile`. The file can be bundled directly into an Android
-or iOS app using the PyTorch Mobile runtime.
+`torch.jit.script`, and passes it through `optimize_for_mobile`,
+producing a fresh `model.ptl`. If your checkpoint has a different
+filename, update the path at the top of `tomobile.py`.
 
 ### Running Inference on Device
 
